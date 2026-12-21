@@ -143,12 +143,13 @@ fn main() {
       const unwrap_or = (b, fb) => (b && (b.ok || b.some) ? b.value : fb);
       const range = (a, b) => Array.from({ length: b === undefined ? a : b - a }, (_, i) => (b === undefined ? i : a + i));
       try {
-        // Browser-side .djong -> JS transpiler supporting let/let mut, type annotations, for..in, and main()
+        // Browser-side .djong -> JS transpiler (protect `let mut` before converting immutable `let` to `const`)
         let js = src
-          .replace(/\\blet\\s+mut\\s+([a-zA-Z_]\\w*)\\s*:\\s*[a-zA-Z_]\\w*/g, 'let $1')
-          .replace(/\\blet\\s+mut\\b/g, 'let')
+          .replace(/\\blet\\s+mut\\s+([a-zA-Z_]\\w*)\\s*:\\s*[a-zA-Z_]\\w*/g, '__DJONG_MUT__ $1')
+          .replace(/\\blet\\s+mut\\b/g, '__DJONG_MUT__')
           .replace(/\\blet\\s+([a-zA-Z_]\\w*)\\s*:\\s*[a-zA-Z_]\\w*/g, 'const $1')
           .replace(/\\blet\\b/g, 'const')
+          .replace(/__DJONG_MUT__/g, 'let')
           .replace(/\\bfn\\s+([a-zA-Z_]\\w*)\\s*\\(([^)]*)\\)\\s*(?:->\\s*[a-zA-Z_]\\w*)?/g, (_, name, params) => {
             const clean = params.split(',').map((p) => p.split(':')[0].trim()).filter(Boolean).join(', ');
             return 'function ' + name + '(' + clean + ')';
