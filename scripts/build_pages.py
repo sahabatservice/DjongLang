@@ -40,6 +40,21 @@ def render_md(md: str) -> str:
         if not t:
             i += 1
             continue
+        if t.startswith("```"):
+            lang = t[3:].strip() or "text"
+            buf: list[str] = []
+            i += 1
+            while i < len(lines) and not lines[i].strip().startswith("```"):
+                buf.append(lines[i])
+                i += 1
+            if i < len(lines):
+                i += 1
+            out.append(f'<pre data-lang="{esc(lang)}"><code>{esc(chr(10).join(buf))}</code></pre>')
+            continue
+        if re.match(r"^(-{3,}|\*{3,}|_{3,})$", t):
+            out.append("<hr />")
+            i += 1
+            continue
         hm = re.match(r"^(#{1,4})\s+(.+)$", t)
         if hm:
             lvl = len(hm.group(1))
@@ -210,7 +225,10 @@ def build() -> None:
     table {{ width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 14px; }}
     th, td {{ padding: 10px 12px; border: 1px solid #1e293b; text-align: left; }}
     th {{ background: #131f33; }}
+    pre {{ background: #0f172a; border: 1px solid #1e293b; border-radius: 10px; padding: 14px 16px; overflow-x: auto; font-size: 13.5px; line-height: 1.55; margin: 12px 0 18px; }}
     code {{ background: #1e293b; color: #6ee7b7; padding: 2px 6px; border-radius: 4px; font-size: 13px; }}
+    pre code {{ background: none; color: #e2e8f0; padding: 0; }}
+    hr {{ border: none; border-top: 1px solid #1e293b; margin: 24px 0; }}
     .eco-section {{ margin-top: 40px; padding-top: 24px; border-top: 1px solid #1e293b; }}
     .eco-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }}
     .eco-card {{ display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid #1e293b; border-radius: 10px; background: #0f172a; text-decoration: none; color: #e2e8f0; }}
