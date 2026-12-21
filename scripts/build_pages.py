@@ -111,15 +111,18 @@ def render_playground() -> str:
   </header>
   <div class="grid">
     <div>
-      <textarea id="code">fn greet(name) {
-  return "Halo, " + name + "!";
+      <textarea id="code">fn greet(name: str) -> str {
+  return "Halo, " + name + "!"
 }
 
-let vessel = "Djong Nusantara";
-let mut knots = 12;
-knots = knots + 4;
-print(greet(vessel));
-print("Speed: " + str(knots) + " knots");</textarea>
+fn main() {
+  let vessel = "Djong Nusantara"
+  let mut knots = 12
+  knots = knots + 4
+  print(greet(vessel))
+  print("Speed: " + str(knots) + " knots")
+  print("Result:", unwrap_or(Ok(42), 0))
+}</textarea>
       <button onclick="runCode()">Run .djong</button>
     </div>
     <pre id="out">Click "Run .djong" to execute...</pre>
@@ -128,15 +131,37 @@ print("Speed: " + str(knots) + " knots");</textarea>
     function runCode() {
       const src = document.getElementById('code').value;
       const logs = [];
-      const print = (...a) => logs.push(a.join(' '));
+      const print = (...a) => logs.push(a.map((v) => typeof v === 'object' ? JSON.stringify(v) : String(v)).join(' '));
       const str = (v) => String(v);
+      const len = (v) => v.length;
+      const Ok = (value) => ({ ok: true, value });
+      const Err = (value) => ({ ok: false, value });
+      const Some = (value) => ({ some: true, value });
+      const None = { some: false, value: null };
+      const is_ok = (r) => Boolean(r && r.ok === true);
+      const is_err = (r) => Boolean(r && r.ok === false);
+      const unwrap_or = (b, fb) => (b && (b.ok || b.some) ? b.value : fb);
+      const range = (a, b) => Array.from({ length: b === undefined ? a : b - a }, (_, i) => (b === undefined ? i : a + i));
       try {
-        // Lightweight browser preview transpiler (let -> const, let mut -> let, fn -> function)
-        const js = src
+        // Browser-side .djong -> JS transpiler supporting let/let mut, type annotations, for..in, and main()
+        let js = src
+          .replace(/\\blet\\s+mut\\s+([a-zA-Z_]\\w*)\\s*:\\s*[a-zA-Z_]\\w*/g, 'let $1')
           .replace(/\\blet\\s+mut\\b/g, 'let')
+          .replace(/\\blet\\s+([a-zA-Z_]\\w*)\\s*:\\s*[a-zA-Z_]\\w*/g, 'const $1')
           .replace(/\\blet\\b/g, 'const')
-          .replace(/\\bfn\\s+([a-zA-Z_]\\w*)\\s*\\(([^)]*)\\)/g, 'function $1($2)');
-        new Function('print', 'str', js)(print, str);
+          .replace(/\\bfn\\s+([a-zA-Z_]\\w*)\\s*\\(([^)]*)\\)\\s*(?:->\\s*[a-zA-Z_]\\w*)?/g, (_, name, params) => {
+            const clean = params.split(',').map((p) => p.split(':')[0].trim()).filter(Boolean).join(', ');
+            return 'function ' + name + '(' + clean + ')';
+          })
+          .replace(/\\bfor\\s+([a-zA-Z_]\\w*)\\s+in\\s+([^\\{]+)\\{/g, 'for (const $1 of $2) {')
+          .replace(/\\bif\\s+([^\\(\\{][^\\{]*)\\{/g, 'if ($1) {')
+          .replace(/\\bwhile\\s+([^\\(\\{][^\\{]*)\\{/g, 'while ($1) {');
+        if (/function\\s+main\\s*\\(/.test(js)) {
+          js += '\\nmain();';
+        }
+        new Function('print', 'str', 'len', 'Ok', 'Err', 'Some', 'None', 'is_ok', 'is_err', 'unwrap_or', 'range', js)(
+          print, str, len, Ok, Err, Some, None, is_ok, is_err, unwrap_or, range
+        );
         document.getElementById('out').textContent = logs.join('\\n') || '(no output)';
       } catch (err) {
         document.getElementById('out').textContent = 'Error: ' + err.message;
