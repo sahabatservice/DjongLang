@@ -19,3 +19,34 @@
 ## VS Code Syntax Highlighting
 
 Copy `editors/vscode-djonglang` into `~/.vscode/extensions/djonglang-vscode` to enable `.djong` syntax highlighting and bracket auto-closing in VS Code.
+
+---
+
+## Installation by Operating System
+
+### Windows (PowerShell)
+```powershell
+winget install Python.Python.3.12
+git clone https://github.com/sahabatservice/DjongLang.git
+cd DjongLang
+python -m djonglang.cli run examples/hello.djong
+python -m djonglang.cli test
+```
+
+### macOS (Homebrew)
+```bash
+brew install python@3.12
+git clone https://github.com/sahabatservice/DjongLang.git
+cd DjongLang
+python3 -m djonglang.cli run examples/hello.djong
+python3 -m djonglang.cli test
+```
+
+### Linux (Ubuntu / Debian)
+```bash
+sudo apt-get update && sudo apt-get install -y python3 git
+git clone https://github.com/sahabatservice/DjongLang.git
+cd DjongLang
+python3 -m djonglang.cli run examples/hello.djong
+python3 -m djonglang.cli test
+```
