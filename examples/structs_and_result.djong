@@ -1,0 +1,23 @@
+// Structs and Rust-style Result<T, E> error handling in DjongLang
+
+struct Ship {
+    name: str,
+    capacity: int,
+}
+
+fn divide(a: int, b: int) {
+    if b == 0 {
+        return Err("division by zero")
+    }
+    return Ok(a / b)
+}
+
+fn main() {
+    let fleet = Ship { name: "Djong Agung", capacity: 600 }
+    print("Vessel: " + fleet.name + " (" + str(fleet.capacity) + " tons)")
+
+    let r1 = divide(100, 4)
+    let r2 = divide(100, 0)
+    print("100 / 4 =", unwrap_or(r1, 0))
+    print("100 / 0 fallback =", unwrap_or(r2, -1))
+}

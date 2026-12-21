@@ -1,0 +1,307 @@
+"""Recursive-descent parser converting DjongLang tokens into an AST."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from djonglang import ast_nodes as ast
+from djonglang.lexer import Token, tokenize
+
+
+class ParseError(SyntaxError):
+    """Raised when the token stream does not match DjongLang grammar."""
+
+
+class Parser:
+    """Zero-dependency recursive-descent parser for `.djong` source."""
+
+    def __init__(self, tokens: list[Token]) -> None:
+        self.tokens = tokens
+        self.pos = 0
+
+    def _peek(self, offset: int = 0) -> Token:
+        idx = min(self.pos + offset, len(self.tokens) - 1)
+        return self.tokens[idx]
+
+    def _advance(self) -> Token:
+        tok = self._peek()
+        self.pos += 1
+        return tok
+
+    def _match(self, *kinds: str) -> Token | None:
+        if self._peek().kind in kinds:
+            return self._advance()
+        return None
+
+    def _expect(self, kind: str) -> Token:
+        tok = self._peek()
+        if tok.kind != kind:
+            raise ParseError(f"Expected {kind}, got {tok.kind} ({tok.value!r}) at line {tok.line}, col {tok.col}")
+        return self._advance()
+
+    def _skip_semis(self) -> None:
+        while self._match("SEMI"):
+            pass
+
+    def parse(self) -> ast.Program:
+        stmts: list[Any] = []
+        self._skip_semis()
+        while self._peek().kind != "EOF":
+            stmts.append(self._stmt())
+            self._skip_semis()
+        return ast.Program(stmts)
+
+    def _block(self) -> list[Any]:
+        self._expect("LBRACE")
+        stmts: list[Any] = []
+        self._skip_semis()
+        while self._peek().kind not in ("RBRACE", "EOF"):
+            stmts.append(self._stmt())
+            self._skip_semis()
+        self._expect("RBRACE")
+        return stmts
+
+    def _stmt(self) -> Any:
+        kind = self._peek().kind
+        if kind == "LET":
+            return self._let_stmt()
+        if kind == "FN":
+            return self._fn_decl()
+        if kind == "STRUCT":
+            return self._struct_decl()
+        if kind == "RETURN":
+            return self._return_stmt()
+        if kind == "IF":
+            return self._if_stmt()
+        if kind == "WHILE":
+            return self._while_stmt()
+        if kind == "FOR":
+            return self._for_stmt()
+        if kind == "BREAK":
+            self._advance()
+            return ast.BreakStmt()
+        if kind == "CONTINUE":
+            self._advance()
+            return ast.ContinueStmt()
+
+        expr = self._expr()
+        if self._match("ASSIGN"):
+            val = self._expr()
+            return ast.AssignStmt(expr, val)
+        return ast.ExprStmt(expr)
+
+    def _let_stmt(self) -> ast.LetStmt:
+        self._expect("LET")
+        mutable = self._match("MUT") is not None
+        name = self._expect("IDENT").value
+        type_ann = None
+        if self._match("COLON"):
+            type_ann = self._expect("IDENT").value
+        self._expect("ASSIGN")
+        value = self._expr()
+        return ast.LetStmt(name=name, mutable=mutable, type_ann=type_ann, value=value)
+
+    def _fn_decl(self) -> ast.FnDecl:
+        self._expect("FN")
+        name = self._expect("IDENT").value
+        self._expect("LPAREN")
+        params: list[tuple[str, str | None]] = []
+        if self._peek().kind != "RPAREN":
+            while True:
+                p_name = self._expect("IDENT").value
+                p_type = None
+                if self._match("COLON"):
+                    p_type = self._expect("IDENT").value
+                params.append((p_name, p_type))
+                if not self._match("COMMA"):
+                    break
+        self._expect("RPAREN")
+        ret_type = None
+        if self._match("ARROW"):
+            ret_type = self._expect("IDENT").value
+        body = self._block()
+        return ast.FnDecl(name=name, params=params, return_type=ret_type, body=body)
+
+    def _struct_decl(self) -> ast.StructDecl:
+        self._expect("STRUCT")
+        name = self._expect("IDENT").value
+        self._expect("LBRACE")
+        fields: list[tuple[str, str | None]] = []
+        while self._peek().kind not in ("RBRACE", "EOF"):
+            f_name = self._expect("IDENT").value
+            f_type = None
+            if self._match("COLON"):
+                f_type = self._expect("IDENT").value
+            fields.append((f_name, f_type))
+            self._match("COMMA")
+            self._match("SEMI")
+        self._expect("RBRACE")
+        return ast.StructDecl(name=name, fields=fields)
+
+    def _return_stmt(self) -> ast.ReturnStmt:
+        self._expect("RETURN")
+        if self._peek().kind in ("RBRACE", "SEMI", "EOF"):
+            return ast.ReturnStmt(None)
+        return ast.ReturnStmt(self._expr())
+
+    def _if_stmt(self) -> ast.IfStmt:
+        self._expect("IF")
+        cond = self._expr()
+        then_branch = self._block()
+        else_branch: list[Any] = []
+        if self._match("ELSE"):
+            if self._peek().kind == "IF":
+                else_branch = [self._if_stmt()]
+            else:
+                else_branch = self._block()
+        return ast.IfStmt(cond, then_branch, else_branch)
+
+    def _while_stmt(self) -> ast.WhileStmt:
+        self._expect("WHILE")
+        cond = self._expr()
+        body = self._block()
+        return ast.WhileStmt(cond, body)
+
+    def _for_stmt(self) -> ast.ForStmt:
+        self._expect("FOR")
+        var_name = self._expect("IDENT").value
+        self._expect("IN")
+        iterable = self._expr()
+        body = self._block()
+        return ast.ForStmt(var_name, iterable, body)
+
+    # --- Expressions (precedence climbing) ---
+    def _expr(self) -> Any:
+        return self._or_expr()
+
+    def _or_expr(self) -> Any:
+        left = self._and_expr()
+        while self._match("OR"):
+            left = ast.BinaryOp("or", left, self._and_expr())
+        return left
+
+    def _and_expr(self) -> Any:
+        left = self._equality()
+        while self._match("AND"):
+            left = ast.BinaryOp("and", left, self._equality())
+        return left
+
+    def _equality(self) -> Any:
+        left = self._comparison()
+        while tok := self._match("EQ", "NEQ"):
+            left = ast.BinaryOp(tok.value, left, self._comparison())
+        return left
+
+    def _comparison(self) -> Any:
+        left = self._term()
+        while tok := self._match("LT", "LTE", "GT", "GTE"):
+            left = ast.BinaryOp(tok.value, left, self._term())
+        return left
+
+    def _term(self) -> Any:
+        left = self._factor()
+        while tok := self._match("PLUS", "MINUS"):
+            left = ast.BinaryOp(tok.value, left, self._factor())
+        return left
+
+    def _factor(self) -> Any:
+        left = self._unary()
+        while tok := self._match("STAR", "SLASH", "PERCENT"):
+            left = ast.BinaryOp(tok.value, left, self._unary())
+        return left
+
+    def _unary(self) -> Any:
+        if tok := self._match("MINUS", "NOT"):
+            return ast.UnaryOp("not" if tok.kind == "NOT" else "-", self._unary())
+        return self._postfix()
+
+    def _postfix(self) -> Any:
+        expr = self._primary()
+        while True:
+            if self._match("LPAREN"):
+                args: list[Any] = []
+                if self._peek().kind != "RPAREN":
+                    while True:
+                        args.append(self._expr())
+                        if not self._match("COMMA"):
+                            break
+                self._expect("RPAREN")
+                expr = ast.CallExpr(expr, args)
+            elif self._match("LBRACKET"):
+                idx = self._expr()
+                self._expect("RBRACKET")
+                expr = ast.IndexExpr(expr, idx)
+            elif self._match("DOT"):
+                field_name = self._expect("IDENT").value
+                expr = ast.FieldExpr(expr, field_name)
+            else:
+                break
+        return expr
+
+    def _primary(self) -> Any:
+        tok = self._peek()
+        if tok.kind == "INT":
+            self._advance()
+            return ast.Literal(int(tok.value))
+        if tok.kind == "FLOAT":
+            self._advance()
+            return ast.Literal(float(tok.value))
+        if tok.kind == "STRING":
+            self._advance()
+            return ast.Literal(tok.value)
+        if tok.kind == "TRUE":
+            self._advance()
+            return ast.Literal(True)
+        if tok.kind == "FALSE":
+            self._advance()
+            return ast.Literal(False)
+        if tok.kind == "LPAREN":
+            self._advance()
+            inner = self._expr()
+            self._expect("RPAREN")
+            return inner
+        if tok.kind == "LBRACKET":
+            self._advance()
+            items: list[Any] = []
+            if self._peek().kind != "RBRACKET":
+                while True:
+                    items.append(self._expr())
+                    if not self._match("COMMA"):
+                        break
+            self._expect("RBRACKET")
+            return ast.ListExpr(items)
+        if tok.kind == "LBRACE":
+            self._advance()
+            entries: list[tuple[Any, Any]] = []
+            if self._peek().kind != "RBRACE":
+                while True:
+                    key = self._expr()
+                    self._expect("COLON")
+                    val = self._expr()
+                    entries.append((key, val))
+                    if not self._match("COMMA"):
+                        break
+            self._expect("RBRACE")
+            return ast.MapExpr(entries)
+        if tok.kind == "IDENT":
+            name = self._advance().value
+            # Struct literal: Ship { name: "Pinisi", speed: 12 }
+            if self._peek().kind == "LBRACE" and name[0].isupper() and self._peek(1).kind == "IDENT" and self._peek(2).kind == "COLON":
+                self._advance()  # {
+                fields: list[tuple[str, Any]] = []
+                while self._peek().kind not in ("RBRACE", "EOF"):
+                    f_name = self._expect("IDENT").value
+                    self._expect("COLON")
+                    f_val = self._expr()
+                    fields.append((f_name, f_val))
+                    self._match("COMMA")
+                self._expect("RBRACE")
+                return ast.StructInitExpr(name, fields)
+            return ast.Identifier(name)
+
+        raise ParseError(f"Unexpected token {tok.kind} ({tok.value!r}) at line {tok.line}, col {tok.col}")
+
+
+def parse_source(source: str) -> ast.Program:
+    """Tokenizes and parses a DjongLang source string into an AST."""
+    return Parser(tokenize(source)).parse()

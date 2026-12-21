@@ -1,0 +1,13 @@
+// Hello world & immutability demo in DjongLang
+
+fn greet(name: str) -> str {
+    return "Halo, " + name + "!"
+}
+
+fn main() {
+    let vessel = "Djong Nusantara"
+    let mut knots = 12
+    knots = knots + 4
+    print(greet(vessel))
+    print("Speed: " + str(knots) + " knots")
+}

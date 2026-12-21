@@ -1,0 +1,121 @@
+"""DjongLang CLI (`djonglang`) — run, repl, check, build (transpile), info, and test."""
+
+from __future__ import annotations
+
+import platform
+import subprocess
+import sys
+from pathlib import Path
+
+from djonglang import __version__
+from djonglang.interpreter import Interpreter
+from djonglang.parser import parse_source
+from djonglang.transpiler import transpile
+
+
+def _cmd_run(args: list[str]) -> int:
+    if not args:
+        print("Usage: djonglang run <file.djong>")
+        return 1
+    path = Path(args[0])
+    if not path.is_file():
+        print(f"[DjongLang] File not found: {path}")
+        return 1
+    Interpreter().run(path.read_text(encoding="utf-8"))
+    return 0
+
+
+def _cmd_check(args: list[str]) -> int:
+    if not args:
+        print("Usage: djonglang check <file.djong>")
+        return 1
+    path = Path(args[0])
+    parse_source(path.read_text(encoding="utf-8"))
+    print(f"[DjongLang] Syntax OK: {path}")
+    return 0
+
+
+def _cmd_build(args: list[str]) -> int:
+    if not args:
+        print("Usage: djonglang build <file.djong> [--target js|py] [-o out_file]")
+        return 1
+    src = Path(args[0])
+    target = "js"
+    out_path: Path | None = None
+    i = 1
+    while i < len(args):
+        if args[i] == "--target" and i + 1 < len(args):
+            target = args[i + 1]
+            i += 2
+        elif args[i] in ("-o", "--out") and i + 1 < len(args):
+            out_path = Path(args[i + 1])
+            i += 2
+        else:
+            i += 1
+    compiled = transpile(src.read_text(encoding="utf-8"), target=target)
+    if out_path is None:
+        ext = ".mjs" if target == "js" else ".py"
+        out_path = src.with_suffix(ext)
+    out_path.write_text(compiled, encoding="utf-8")
+    print(f"[DjongLang] Built {out_path} (target={target})")
+    return 0
+
+
+def _cmd_repl() -> int:
+    print(f"DjongLang v{__version__} REPL (type 'exit' to quit)")
+    interp = Interpreter()
+    while True:
+        try:
+            line = input("djong> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return 0
+        if line in ("exit", "quit"):
+            return 0
+        if not line:
+            continue
+        try:
+            res = interp.run(line)
+            if res is not None:
+                print(res)
+        except Exception as exc:
+            print(f"Error: {exc}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args or args[0] in ("-h", "--help", "help"):
+        print(
+            f"DjongLang v{__version__} — Zero-dependency programming language (.djong)\n\n"
+            "Commands:\n"
+            "  run <file.djong>                 Execute a .djong source file\n"
+            "  repl                             Start interactive DjongLang REPL\n"
+            "  check <file.djong>               Parse and validate syntax\n"
+            "  build <file.djong> --target js   Transpile .djong to JavaScript or Python\n"
+            "  info                             Print runtime diagnostics\n"
+            "  test                             Run unittest suite\n"
+        )
+        return 0
+
+    cmd, rest = args[0], args[1:]
+    if cmd == "run":
+        return _cmd_run(rest)
+    if cmd == "repl":
+        return _cmd_repl()
+    if cmd == "check":
+        return _cmd_check(rest)
+    if cmd == "build":
+        return _cmd_build(rest)
+    if cmd == "info":
+        print(f"DjongLang v{__version__}")
+        print(f"Host: Python {sys.version.split()[0]} on {platform.system()} ({platform.machine()})")
+        return 0
+    if cmd == "test":
+        return subprocess.call([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"])
+
+    print(f"[DjongLang] Unknown command: {cmd}")
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
