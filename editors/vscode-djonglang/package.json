@@ -1,0 +1,26 @@
+{
+  "name": "djonglang-vscode",
+  "displayName": "DjongLang (.djong)",
+  "description": "Syntax highlighting and language configuration for DjongLang (.djong) source files.",
+  "version": "0.1.0",
+  "publisher": "sahabatservice",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "djong",
+        "aliases": ["DjongLang", "djong"],
+        "extensions": [".djong"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "djong",
+        "scopeName": "source.djong",
+        "path": "./syntaxes/djong.tmLanguage.json"
+      }
+    ]
+  }
+}

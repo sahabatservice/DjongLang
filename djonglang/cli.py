@@ -11,6 +11,7 @@ from djonglang import __version__
 from djonglang.interpreter import Interpreter
 from djonglang.parser import parse_source
 from djonglang.transpiler import transpile
+from djonglang.typechecker import check_source
 
 
 def _cmd_run(args: list[str]) -> int:
@@ -30,8 +31,12 @@ def _cmd_check(args: list[str]) -> int:
         print("Usage: djonglang check <file.djong>")
         return 1
     path = Path(args[0])
-    parse_source(path.read_text(encoding="utf-8"))
-    print(f"[DjongLang] Syntax OK: {path}")
+    diagnostics = check_source(path.read_text(encoding="utf-8"))
+    if diagnostics:
+        for d in diagnostics:
+            print(f"[DjongLang] Type/Safety Error: {d.message}")
+        return 1
+    print(f"[DjongLang] Syntax & Type Check OK: {path}")
     return 0
 
 
@@ -54,7 +59,7 @@ def _cmd_build(args: list[str]) -> int:
             i += 1
     compiled = transpile(src.read_text(encoding="utf-8"), target=target)
     if out_path is None:
-        ext = ".mjs" if target == "js" else ".py"
+        ext = {"js": ".mjs", "py": ".py", "c": ".c"}.get(target.lower(), ".out")
         out_path = src.with_suffix(ext)
     out_path.write_text(compiled, encoding="utf-8")
     print(f"[DjongLang] Built {out_path} (target={target})")

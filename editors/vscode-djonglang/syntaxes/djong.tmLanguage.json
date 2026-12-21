@@ -1,0 +1,21 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "DjongLang",
+  "scopeName": "source.djong",
+  "patterns": [
+    { "name": "comment.line.double-slash.djong", "match": "//.*$" },
+    { "name": "comment.block.djong", "begin": "/\\*", "end": "\\*/" },
+    {
+      "name": "string.quoted.double.djong",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [{ "name": "constant.character.escape.djong", "match": "\\\\." }]
+    },
+    { "name": "keyword.control.djong", "match": "\\b(if|else|while|for|in|return|break|continue)\\b" },
+    { "name": "storage.type.djong", "match": "\\b(let|mut|fn|struct)\\b" },
+    { "name": "support.type.djong", "match": "\\b(int|float|str|bool|list|map)\\b" },
+    { "name": "constant.language.djong", "match": "\\b(true|false|Ok|Err|Some|None)\\b" },
+    { "name": "constant.numeric.djong", "match": "\\b\\d+(\\.\\d+)?\\b" },
+    { "name": "entity.name.function.djong", "match": "\\b([a-zA-Z_][a-zA-Z0-9_]*)\\s*(?=\\()" }
+  ]
+}

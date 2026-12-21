@@ -10,6 +10,7 @@ from pathlib import Path
 
 from djonglang.interpreter import DjongRuntimeError, Interpreter
 from djonglang.transpiler import transpile
+from djonglang.typechecker import check_source
 
 
 class TestDjongLang(unittest.TestCase):
@@ -73,6 +74,23 @@ class TestDjongLang(unittest.TestCase):
                 r = subprocess.run(["node", str(js_file)], capture_output=True, text=True, check=True)
                 self.assertIn("Halo, Djong Nusantara!", r.stdout)
                 self.assertIn("Speed: 16 knots", r.stdout)
+
+    def test_static_typechecker_and_c_transpiler(self) -> None:
+        # Static checker catches immutability & type errors before runtime
+        errs_imm = check_source("let x: int = 5\nx = 10")
+        self.assertTrue(any("immutable" in e.message for e in errs_imm))
+
+        errs_type = check_source('let x: int = "wrong"')
+        self.assertTrue(any("declared as int" in e.message for e in errs_type))
+
+        errs_ok = check_source(Path("examples/hello.djong").read_text(encoding="utf-8"))
+        self.assertEqual(errs_ok, [])
+
+        # C11 transpiler emits valid C struct, function, and main()
+        c_code = transpile(Path("examples/fibonacci.djong").read_text(encoding="utf-8"), target="c")
+        self.assertIn("#include <stdio.h>", c_code)
+        self.assertIn("long long fib(long long n)", c_code)
+        self.assertIn("int main(void)", c_code)
 
 
 if __name__ == "__main__":
