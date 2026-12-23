@@ -36,9 +36,17 @@ class TypeChecker:
             elif isinstance(stmt, ast.FnDecl):
                 self.functions[stmt.name] = (stmt.params, stmt.return_type)
             elif isinstance(stmt, ast.ImportStmt) and cur_dir is not None:
-                candidate = (cur_dir / stmt.path).resolve()
-                if not candidate.is_file():
-                    candidate = (Path.cwd() / stmt.path).resolve()
+                raw_path = stmt.path
+                if "\x00" in raw_path or not raw_path.strip() or Path(raw_path).is_absolute():
+                    self.errors.append(TypeDiagnostic(f"Unsafe import path: {raw_path!r}"))
+                    continue
+                root_dir = self._base_dir.resolve() if self._base_dir is not None else cur_dir.resolve()
+                candidate = (cur_dir / raw_path).resolve()
+                try:
+                    candidate.relative_to(root_dir)
+                except ValueError:
+                    self.errors.append(TypeDiagnostic(f"Import path escapes project root: {raw_path!r}"))
+                    continue
                 if candidate.is_file() and candidate not in self._seen_imports:
                     self._seen_imports.add(candidate)
                     imported = parse_source(candidate.read_text(encoding="utf-8"))

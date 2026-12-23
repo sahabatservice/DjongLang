@@ -214,6 +214,44 @@ class TestDjongLang(unittest.TestCase):
             self.assertEqual(sample.read_text(encoding="utf-8"), expected)
             self.assertEqual(cli_main(["fmt", "--check", str(sample)]), 0)
 
+    def test_security_import_traversal_recursion_limit_and_c_escaping(self) -> None:
+        # 1. Import path traversal and null bytes blocked in both Interpreter and TypeChecker
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            secret = root / "secret.djong"
+            secret.write_text('let SECRET = "top"\n', encoding="utf-8")
+            sub = root / "app"
+            sub.mkdir()
+            entry = sub / "main.djong"
+            entry.write_text('import "../secret.djong"\n', encoding="utf-8")
+
+            with self.assertRaises(DjongRuntimeError):
+                Interpreter().run(entry.read_text(encoding="utf-8"), source_path=entry)
+
+            with self.assertRaises(DjongRuntimeError):
+                Interpreter(base_dir=sub).run('import "a\x00b.djong"')
+
+            diags = check_source(entry.read_text(encoding="utf-8"), source_path=entry)
+            self.assertTrue(any("escapes project root" in d.message for d in diags))
+
+        # 2. Infinite recursion raises DjongRuntimeError instead of Python RecursionError
+        inf_src = """
+        fn boom(n: int) -> int {
+            return boom(n + 1)
+        }
+        fn main() {
+            boom(0)
+        }
+        """
+        with self.assertRaises(DjongRuntimeError) as ctx:
+            Interpreter(max_call_depth=32).run(inf_src)
+        self.assertIn("Maximum call depth", str(ctx.exception))
+
+        # 3. C11 transpiler safely escapes quotes, backslashes, control chars, and trigraphs
+        c_src = 'fn main() { print("hi\\"\\\\??=\\n") }\n'
+        c_out = transpile(c_src, target="c")
+        self.assertIn(r'printf("%s\n", "hi\"\\\?\?=\n")', c_out)
+
 
 if __name__ == "__main__":
     unittest.main()

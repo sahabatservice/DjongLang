@@ -124,15 +124,19 @@ class Interpreter:
         *,
         stdout: Callable[[str], None] | None = None,
         base_dir: Path | str | None = None,
+        max_call_depth: int = 256,
     ) -> None:
         """Initialize the interpreter state, global environment, and built-in functions."""
         self.output: list[str] = []
         self._stdout = stdout or self._default_print
         self.structs: dict[str, ast.StructDecl] = {}
         self.global_env = Environment()
-        self._current_dir: Path = Path(base_dir).resolve() if base_dir is not None else Path.cwd().resolve()
+        self._root_dir: Path = Path(base_dir).resolve() if base_dir is not None else Path.cwd().resolve()
+        self._current_dir: Path = self._root_dir
         self._loaded_modules: set[Path] = set()
         self._loading_modules: set[Path] = set()
+        self._max_call_depth: int = max(1, int(max_call_depth))
+        self._call_depth: int = 0
         self._install_stdlib()
 
     def _default_print(self, line: str) -> None:
@@ -192,10 +196,12 @@ class Interpreter:
     def run(self, source: str, *, source_path: Path | str | None = None) -> Any:
         """Parses and executes DjongLang source, auto-invoking `main()` if defined."""
         prev_dir = self._current_dir
+        prev_root = self._root_dir
         resolved_src: Path | None = None
         if source_path is not None:
             resolved_src = Path(source_path).resolve()
             self._current_dir = resolved_src.parent
+            self._root_dir = resolved_src.parent
             self._loading_modules.add(resolved_src)
         try:
             program = parse_source(source)
@@ -213,20 +219,29 @@ class Interpreter:
                 self._loading_modules.discard(resolved_src)
                 self._loaded_modules.add(resolved_src)
             self._current_dir = prev_dir
+            self._root_dir = prev_root
 
     def _exec_import(self, node: ast.ImportStmt, env: Environment) -> None:
         """Loads and executes a relative `.djong` module into the current scope.
 
-        Guards against circular and duplicate imports, and skips any `main()`
-        function declared in the imported module.
+        Guards against path traversal outside the project root, null bytes,
+        circular/duplicate imports, and skips any `main()` in imported modules.
         """
-        candidate = (self._current_dir / node.path).resolve()
+        raw_path = node.path
+        if "\x00" in raw_path or not raw_path.strip():
+            raise DjongRuntimeError(f"Invalid import path: {raw_path!r}")
+        rel_path = Path(raw_path)
+        if rel_path.is_absolute():
+            raise DjongRuntimeError(f"Absolute import paths are forbidden: {raw_path!r}")
+
+        candidate = (self._current_dir / rel_path).resolve()
+        try:
+            candidate.relative_to(self._root_dir)
+        except ValueError as exc:
+            raise DjongRuntimeError(f"Import path escapes project root: {raw_path!r}") from exc
+
         if not candidate.is_file():
-            fallback = (Path.cwd() / node.path).resolve()
-            if fallback.is_file():
-                candidate = fallback
-            else:
-                raise DjongRuntimeError(f"Import file not found: {node.path}")
+            raise DjongRuntimeError(f"Import file not found: {raw_path}")
 
         if candidate in self._loading_modules or candidate in self._loaded_modules:
             return None
@@ -332,13 +347,18 @@ class Interpreter:
                 raise DjongRuntimeError(
                     f"Function '{callee.decl.name}' expects {len(callee.decl.params)} args, got {len(args)}"
                 )
+            if self._call_depth >= self._max_call_depth:
+                raise DjongRuntimeError(f"Maximum call depth ({self._max_call_depth}) exceeded")
             call_env = Environment(callee.closure)
             for (p_name, _), arg in zip(callee.decl.params, args):
                 call_env.define(p_name, arg, mutable=False)
+            self._call_depth += 1
             try:
                 return self._exec_block(callee.decl.body, call_env)
             except _ReturnSignal as ret:
                 return ret.value
+            finally:
+                self._call_depth -= 1
         if callable(callee):
             return callee(*args)
         raise DjongRuntimeError(f"Object of type {type(callee).__name__} is not callable")

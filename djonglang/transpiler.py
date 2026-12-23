@@ -158,13 +158,44 @@ def _c_type(ann: str | None) -> str:
     return {"int": "long long", "float": "double", "bool": "bool", "str": "const char*"}.get(ann or "", "long long")
 
 
+def _escape_c_string(value: str) -> str:
+    """Safely escapes a string as an ISO C11 double-quoted string literal."""
+    out: list[str] = ['"']
+    for ch in value:
+        code = ord(ch)
+        if ch == "\\":
+            out.append("\\\\")
+        elif ch == '"':
+            out.append('\\"')
+        elif ch == "\n":
+            out.append("\\n")
+        elif ch == "\r":
+            out.append("\\r")
+        elif ch == "\t":
+            out.append("\\t")
+        elif ch == "\x00":
+            out.append("\\000")
+        elif ch == "?":
+            # Prevent C trigraph sequences such as ??= or ??/
+            out.append("\\?")
+        elif code < 0x20 or code == 0x7F:
+            out.append(f"\\{code:03o}")
+        elif code > 0x7F:
+            for b in ch.encode("utf-8"):
+                out.append(f"\\{b:03o}")
+        else:
+            out.append(ch)
+    out.append('"')
+    return "".join(out)
+
+
 def _expr_c(node: Any) -> str:
     """Transpile a DjongLang expression AST node to a C11 expression string."""
     if isinstance(node, ast.Literal):
         if isinstance(node.value, bool):
             return "true" if node.value else "false"
         if isinstance(node.value, str):
-            return json.dumps(node.value)
+            return _escape_c_string(node.value)
         return str(node.value)
     if isinstance(node, ast.Identifier):
         return node.name
