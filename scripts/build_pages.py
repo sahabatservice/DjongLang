@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "dist-site"
+SITE_BASE = "https://sahabatservice.github.io/DjongLang"
+REPO_URL = "https://github.com/sahabatservice/DjongLang"
 
 ECOSYSTEM = [
     ("DjongJS", "https://sahabatservice.github.io/DjongJS/", "Node.js 22+ & Signals"),
@@ -23,6 +26,91 @@ ECOSYSTEM = [
 
 def esc(s: str) -> str:
     return html.escape(s, quote=True)
+
+
+def extract_description(md: str, fallback: str) -> str:
+    lines = md.replace("\r\n", "\n").split("\n")
+    in_fence = False
+    parts: list[str] = []
+    for raw in lines:
+        t = raw.strip()
+        if t.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if not t:
+            if parts:
+                break
+            continue
+        if re.match(r"^(#{1,6}\s|>|[-*]\s|\d+\.\s|\||---|\*\*\*|___|\*\*Languages:|\*\*Bahasa:)", t):
+            if parts:
+                break
+            continue
+        parts.append(t)
+    plain = " ".join(parts)
+    plain = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", plain)
+    plain = re.sub(r"`([^`]+)`", r"\1", plain)
+    plain = re.sub(r"\*\*([^*]+)\*\*", r"\1", plain)
+    plain = re.sub(r"\*([^*]+)\*", r"\1", plain)
+    plain = re.sub(r"\s+", " ", plain).strip()
+    text = plain or fallback
+    return f"{text[:157].rstrip()}..." if len(text) > 160 else text
+
+
+def build_seo_head(*, title: str, description: str, lang: str, page_path: str, en_path: str, id_path: str) -> str:
+    canonical_url = f"{SITE_BASE}/{page_path}"
+    en_url = f"{SITE_BASE}/{en_path}"
+    id_url = f"{SITE_BASE}/{id_path}"
+    json_ld = {
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "SoftwareApplication",
+                "name": "DjongLang",
+                "applicationCategory": "DeveloperApplication",
+                "operatingSystem": "Cross-platform",
+                "url": f"{SITE_BASE}/",
+                "codeRepository": REPO_URL,
+                "license": "https://opensource.org/licenses/MIT",
+                "programmingLanguage": "DjongLang (.djong)",
+                "description": "Zero-dependency .djong programming language and multi-target transpiler with immutable-by-default bindings, Result/Option error handling, and browser playground.",
+            },
+            {
+                "@type": "TechArticle",
+                "headline": title,
+                "description": description,
+                "url": canonical_url,
+                "inLanguage": lang,
+                "isPartOf": {
+                    "@type": "WebSite",
+                    "name": "DjongLang Documentation",
+                    "url": f"{SITE_BASE}/",
+                },
+                "about": {
+                    "@type": "SoftwareApplication",
+                    "name": "DjongLang",
+                },
+            },
+        ],
+    }
+    json_ld_script = json.dumps(json_ld, ensure_ascii=False).replace("<", "\\u003c")
+    return "\n".join([
+        f'  <meta name="description" content="{esc(description)}" />',
+        f'  <link rel="canonical" href="{esc(canonical_url)}" />',
+        f'  <link rel="alternate" hreflang="en" href="{esc(en_url)}" />',
+        f'  <link rel="alternate" hreflang="id" href="{esc(id_url)}" />',
+        f'  <link rel="alternate" hreflang="x-default" href="{esc(en_url)}" />',
+        '  <meta property="og:type" content="article" />',
+        f'  <meta property="og:title" content="{esc(title)}" />',
+        f'  <meta property="og:description" content="{esc(description)}" />',
+        f'  <meta property="og:url" content="{esc(canonical_url)}" />',
+        '  <meta property="og:site_name" content="DjongLang" />',
+        '  <meta name="twitter:card" content="summary" />',
+        f'  <meta name="twitter:title" content="{esc(title)}" />',
+        f'  <meta name="twitter:description" content="{esc(description)}" />',
+        f'  <script type="application/ld+json">{json_ld_script}</script>',
+    ])
 
 
 def render_inline(s: str) -> str:
@@ -100,13 +188,25 @@ def render_eco_grid(lang: str) -> str:
 
 
 def render_playground() -> str:
-    return """<!doctype html>
+    seo_head = build_seo_head(
+        title="DjongLang Playground (.djong)",
+        description="Interactive browser playground for running and transpiling .djong code with zero dependencies.",
+        lang="en",
+        page_path="playground.html",
+        en_path="playground.html",
+        id_path="id/getting-started.html",
+    )
+    return (
+        """<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
   <title>DjongLang Playground (.djong)</title>
+"""
+        + seo_head
+        + """
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; font-family: system-ui, sans-serif; background: #0b1120; color: #e2e8f0; padding: 24px; max-width: 980px; margin: auto; }
@@ -186,6 +286,7 @@ fn main() {
   </script>
 </body>
 </html>"""
+    )
 
 
 def build() -> None:
@@ -200,8 +301,23 @@ def build() -> None:
         ("en", ROOT / "docs" / "getting-started.md", OUT / "getting-started.html", "./"),
         ("id", ROOT / "docs" / "id" / "getting-started.md", OUT / "id" / "getting-started.html", "../"),
     ]:
-        body = render_md(src.read_text(encoding="utf-8"))
+        raw_md = src.read_text(encoding="utf-8")
+        body = render_md(raw_md)
         title = "Memulai DjongLang" if lang == "id" else "Getting Started — DjongLang"
+        fallback_desc = (
+            "Panduan memulai DjongLang (.djong), bahasa pemrograman dan transpiler tanpa dependensi."
+            if lang == "id"
+            else "Getting started with DjongLang (.djong), a zero-dependency programming language and transpiler."
+        )
+        description = extract_description(raw_md, fallback_desc)
+        seo_head = build_seo_head(
+            title=title,
+            description=description,
+            lang=lang,
+            page_path="id/getting-started.html" if lang == "id" else "getting-started.html",
+            en_path="getting-started.html",
+            id_path="id/getting-started.html",
+        )
         eco_label = "Ekosistem Djong" if lang == "id" else "Djong Ecosystem"
         page = f"""<!doctype html>
 <html lang="{lang}">
@@ -210,6 +326,7 @@ def build() -> None:
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="icon" type="image/svg+xml" href="{prefix}assets/favicon.svg" />
   <title>{esc(title)}</title>
+{seo_head}
   <style>
     * {{ box-sizing: border-box; }}
     body {{ margin: 0; font-family: system-ui, sans-serif; background: #0b1120; color: #e2e8f0; display: grid; grid-template-columns: 270px minmax(0, 1fr); min-height: 100vh; line-height: 1.65; }}
@@ -262,6 +379,82 @@ def build() -> None:
     shutil.copy2(OUT / "getting-started.html", OUT / "index.html")
     shutil.copy2(OUT / "id" / "getting-started.html", OUT / "id" / "index.html")
     (OUT / "playground.html").write_text(render_playground(), encoding="utf-8")
+
+    # Emit GEO / SEO discovery artifacts: robots.txt, sitemap.xml, llms.txt
+    robots_txt = "\n".join([
+        "User-agent: *",
+        "Allow: /",
+        "",
+        "User-agent: GPTBot",
+        "Allow: /",
+        "",
+        "User-agent: OAI-SearchBot",
+        "Allow: /",
+        "",
+        "User-agent: ClaudeBot",
+        "Allow: /",
+        "",
+        "User-agent: PerplexityBot",
+        "Allow: /",
+        "",
+        "User-agent: Google-Extended",
+        "Allow: /",
+        "",
+        f"Sitemap: {SITE_BASE}/sitemap.xml",
+        "",
+    ])
+    (OUT / "robots.txt").write_text(robots_txt, encoding="utf-8")
+
+    sitemap_urls = [
+        f"{SITE_BASE}/",
+        f"{SITE_BASE}/id/",
+        f"{SITE_BASE}/getting-started.html",
+        f"{SITE_BASE}/id/getting-started.html",
+        f"{SITE_BASE}/playground.html",
+    ]
+    sitemap_xml = "\n".join([
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+        *(f"  <url><loc>{esc(u)}</loc></url>" for u in sitemap_urls),
+        "</urlset>",
+        "",
+    ])
+    (OUT / "sitemap.xml").write_text(sitemap_xml, encoding="utf-8")
+
+    llms_txt = "\n".join([
+        "# DjongLang",
+        "",
+        "> Zero-dependency .djong programming language and multi-target transpiler for the Djong ecosystem.",
+        "",
+        "- Dependencies: 0 third-party dependencies (pure standard library implementation)",
+        f"- Website: {SITE_BASE}/",
+        f"- Repository: {REPO_URL}",
+        "- Ecosystem Hub: https://sahabatservice.github.io/",
+        "",
+        "## Core Capabilities",
+        "",
+        "- Readable `.djong` syntax with immutable-by-default `let` and explicit `let mut` bindings",
+        "- Typed functions (`fn`) with explicit return types",
+        "- Built-in `Result` (`Ok`/`Err`) and `Option` (`Some`/`None`) error handling",
+        "- Zero-dependency transpiler and interactive browser playground",
+        "",
+        "## Documentation (English)",
+        "",
+        f"- [Getting Started]({SITE_BASE}/getting-started.html)",
+        f"- [Browser Playground]({SITE_BASE}/playground.html)",
+        "",
+        "## Documentation (Bahasa Indonesia)",
+        "",
+        f"- [Memulai DjongLang]({SITE_BASE}/id/getting-started.html)",
+        "",
+        "## Djong Ecosystem",
+        "",
+        "- [Djong Ecosystem Hub](https://sahabatservice.github.io/)",
+        *(f"- [{name}]({url}): {sub}" for name, url, sub in ECOSYSTEM),
+        "",
+    ])
+    (OUT / "llms.txt").write_text(llms_txt, encoding="utf-8")
+
     print(f"[DjongLang] Static GitHub Pages site built in {OUT}")
 
 
