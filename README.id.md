@@ -8,13 +8,14 @@
 
 **Bahasa Pemrograman Tanpa Dependensi Eksternal, Immutable-by-Default dengan Static Type Checker, Interpreter, REPL, dan Transpiler JS/Python/C11**
 
+[![PyPI](https://img.shields.io/pypi/v/djonglang?style=flat-square&color=3775A9)](https://pypi.org/project/djonglang/)
 [![CI](https://img.shields.io/github/actions/workflow/status/sahabatservice/DjongLang/ci.yml?branch=main&label=CI)](https://github.com/sahabatservice/DjongLang/actions/workflows/ci.yml)
 [![Docs Pages](https://img.shields.io/github/actions/workflow/status/sahabatservice/DjongLang/pages.yml?branch=main&label=Docs%20Pages)](https://github.com/sahabatservice/DjongLang/actions/workflows/pages.yml)
 [![Dependencies](https://img.shields.io/badge/Dependencies-0-16a34a)](./djonglang/)
 [![License](https://img.shields.io/badge/License-MIT-2563eb)](./LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776ab)](https://www.python.org/)
 
-[Dokumentasi](https://sahabatservice.github.io/DjongLang/id/) · [Playground](https://sahabatservice.github.io/DjongLang/playground.html) · [Contoh](./examples/) · [Portal Ekosistem Djong](https://sahabatservice.github.io/)
+[PyPI](https://pypi.org/project/djonglang/) · [Dokumentasi](https://sahabatservice.github.io/DjongLang/id/) · [Playground](https://sahabatservice.github.io/DjongLang/playground.html) · [Contoh](./examples/) · [Portal Ekosistem Djong](https://sahabatservice.github.io/)
 
 </div>
 
@@ -86,6 +87,16 @@ python -m djonglang.cli test
 ---
 
 ## Instalasi (Windows / macOS / Linux)
+
+### Package Manager (PyPI)
+
+Pasang `djonglang` langsung dari [PyPI](https://pypi.org/project/djonglang/):
+
+```bash
+pip install djonglang
+```
+
+### Dari Source
 
 **Windows (PowerShell):**
 

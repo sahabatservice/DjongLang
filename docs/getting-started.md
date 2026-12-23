@@ -2,7 +2,17 @@
 
 # Getting Started with DjongLang v0.2.0 (`.djong`)
 
+[![PyPI](https://img.shields.io/pypi/v/djonglang?style=flat-square&color=3775A9)](https://pypi.org/project/djonglang/)
+
 `DjongLang` (v0.2.0) is a zero-dependency programming language combining Go/Python readability with Rust-inspired safety: immutable-by-default `let` bindings, explicit `let mut`, `Ok`/`Err` and `Some`/`None` containers, `match` expressions, relative `import` modules, `struct` records, a static type checker, a source formatter (`djonglang fmt`), and a multi-target transpiler (`js`, `py`, `c`).
+
+## Installation
+
+Install `djonglang` directly from [PyPI](https://pypi.org/project/djonglang/):
+
+```bash
+pip install djonglang
+```
 
 ## Quick Example
 
