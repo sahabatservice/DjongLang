@@ -17,15 +17,22 @@ class DjongRuntimeError(RuntimeError):
 
 
 class _ReturnSignal(Exception):
+    """Internal control-flow signal carrying a function return value."""
+
     def __init__(self, value: Any) -> None:
+        """Initialize the return signal with the returned value."""
         self.value = value
 
 
 class _BreakSignal(Exception):
+    """Internal control-flow signal raised by a `break` statement."""
+
     pass
 
 
 class _ContinueSignal(Exception):
+    """Internal control-flow signal raised by a `continue` statement."""
+
     pass
 
 
@@ -37,6 +44,7 @@ class DjongResult:
     value: Any
 
     def __repr__(self) -> str:
+        """Return a readable `Ok(...)` or `Err(...)` representation."""
         return f"Ok({self.value!r})" if self.ok else f"Err({self.value!r})"
 
 
@@ -48,6 +56,7 @@ class DjongOption:
     value: Any = None
 
     def __repr__(self) -> str:
+        """Return a readable `Some(...)` or `None` representation."""
         return f"Some({self.value!r})" if self.some else "None"
 
 
@@ -59,6 +68,7 @@ class DjongStructInstance:
     fields: dict[str, Any]
 
     def __repr__(self) -> str:
+        """Return a formatted representation of the struct type and its fields."""
         inner = ", ".join(f"{k}: {v!r}" for k, v in self.fields.items())
         return f"{self.type_name} {{ {inner} }}"
 
@@ -67,13 +77,16 @@ class Environment:
     """Lexical scope tracking variable values and immutability flags."""
 
     def __init__(self, parent: "Environment | None" = None) -> None:
+        """Create a new lexical environment with an optional enclosing parent."""
         self.parent = parent
         self.bindings: dict[str, tuple[Any, bool]] = {}  # name -> (value, mutable)
 
     def define(self, name: str, value: Any, *, mutable: bool = False) -> None:
+        """Bind `name` to `value` in the current scope with the given mutability."""
         self.bindings[name] = (value, mutable)
 
     def get(self, name: str) -> Any:
+        """Look up `name` in the current scope or enclosing parent scopes."""
         if name in self.bindings:
             return self.bindings[name][0]
         if self.parent is not None:
@@ -81,6 +94,7 @@ class Environment:
         raise DjongRuntimeError(f"Undefined identifier: {name}")
 
     def assign(self, name: str, value: Any) -> None:
+        """Reassign an existing mutable variable in the nearest enclosing scope."""
         if name in self.bindings:
             _, mutable = self.bindings[name]
             if not mutable:
@@ -97,6 +111,7 @@ class DjongFunction:
     """Callable user-defined function capturing its defining lexical environment."""
 
     def __init__(self, decl: ast.FnDecl, closure: Environment) -> None:
+        """Initialize a function value from its AST declaration and closure scope."""
         self.decl = decl
         self.closure = closure
 
@@ -110,6 +125,7 @@ class Interpreter:
         stdout: Callable[[str], None] | None = None,
         base_dir: Path | str | None = None,
     ) -> None:
+        """Initialize the interpreter state, global environment, and built-in functions."""
         self.output: list[str] = []
         self._stdout = stdout or self._default_print
         self.structs: dict[str, ast.StructDecl] = {}
@@ -120,11 +136,14 @@ class Interpreter:
         self._install_stdlib()
 
     def _default_print(self, line: str) -> None:
+        """Record an output line and print it to standard output."""
         self.output.append(line)
         print(line)
 
     def _install_stdlib(self) -> None:
+        """Register built-in standard library functions and constructors in global scope."""
         def _dj_print(*args: Any) -> None:
+            """Format and emit one or more values through the configured stdout sink."""
             text = " ".join(self._format_val(a) for a in args)
             self._stdout(text)
 
@@ -163,6 +182,7 @@ class Interpreter:
 
     @staticmethod
     def _format_val(val: Any) -> str:
+        """Convert a runtime value into its DjongLang string representation."""
         if isinstance(val, bool):
             return "true" if val else "false"
         if val is None:
@@ -229,12 +249,14 @@ class Interpreter:
         return None
 
     def _exec_block(self, stmts: list[Any], env: Environment) -> Any:
+        """Execute a sequence of statements in `env` and return the last value."""
         last = None
         for stmt in stmts:
             last = self._exec(stmt, env)
         return last
 
     def _exec(self, node: Any, env: Environment) -> Any:
+        """Execute a single statement AST node within the given lexical environment."""
         if isinstance(node, ast.ImportStmt):
             return self._exec_import(node, env)
         if isinstance(node, ast.LetStmt):
@@ -304,6 +326,7 @@ class Interpreter:
         raise DjongRuntimeError(f"Unknown statement: {node!r}")
 
     def _call(self, callee: Any, args: list[Any]) -> Any:
+        """Invoke a DjongLang user-defined function or native Python callable."""
         if isinstance(callee, DjongFunction):
             if len(args) != len(callee.decl.params):
                 raise DjongRuntimeError(
@@ -321,6 +344,7 @@ class Interpreter:
         raise DjongRuntimeError(f"Object of type {type(callee).__name__} is not callable")
 
     def _eval(self, node: Any, env: Environment) -> Any:
+        """Evaluate an expression AST node in the given lexical environment."""
         if isinstance(node, ast.Literal):
             return node.value
         if isinstance(node, ast.Identifier):

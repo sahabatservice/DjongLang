@@ -10,6 +10,7 @@ from djonglang.parser import parse_source
 
 
 def _expr_js(node: Any) -> str:
+    """Transpile a DjongLang expression AST node to a JavaScript expression string."""
     if isinstance(node, ast.Literal):
         return json.dumps(node.value)
     if isinstance(node, ast.Identifier):
@@ -45,6 +46,7 @@ def _expr_js(node: Any) -> str:
 
 
 def _stmts_js(stmts: list[Any], indent: int = 0) -> list[str]:
+    """Transpile a list of DjongLang statements into indented JavaScript lines."""
     pad = "  " * indent
     out: list[str] = []
     for s in stmts:
@@ -87,6 +89,7 @@ def _stmts_js(stmts: list[Any], indent: int = 0) -> list[str]:
 
 
 def _expr_py(node: Any) -> str:
+    """Transpile a DjongLang expression AST node to a Python expression string."""
     if isinstance(node, ast.Literal):
         return repr(node.value)
     if isinstance(node, ast.Identifier):
@@ -111,6 +114,7 @@ def _expr_py(node: Any) -> str:
 
 
 def _stmts_py(stmts: list[Any], indent: int = 0) -> list[str]:
+    """Transpile a list of DjongLang statements into indented Python lines."""
     pad = "    " * indent
     out: list[str] = []
     if not stmts:
@@ -150,10 +154,12 @@ def _stmts_py(stmts: list[Any], indent: int = 0) -> list[str]:
 
 
 def _c_type(ann: str | None) -> str:
+    """Map a DjongLang type annotation to its corresponding C11 type."""
     return {"int": "long long", "float": "double", "bool": "bool", "str": "const char*"}.get(ann or "", "long long")
 
 
 def _expr_c(node: Any) -> str:
+    """Transpile a DjongLang expression AST node to a C11 expression string."""
     if isinstance(node, ast.Literal):
         if isinstance(node.value, bool):
             return "true" if node.value else "false"
@@ -182,6 +188,7 @@ def _expr_c(node: Any) -> str:
 
 
 def _stmts_c(stmts: list[Any], indent: int = 1) -> list[str]:
+    """Transpile a list of DjongLang statements into indented C11 lines."""
     pad = "    " * indent
     out: list[str] = []
     for s in stmts:

@@ -21,6 +21,7 @@ class TypeChecker:
     """Performs compile-time immutability, arity, struct-field, and basic type checking."""
 
     def __init__(self, *, base_dir: Path | None = None) -> None:
+        """Initialize the type checker state and optional base directory for imports."""
         self.errors: list[TypeDiagnostic] = []
         self.structs: dict[str, dict[str, str]] = {}
         self.functions: dict[str, tuple[list[tuple[str, str | None]], str | None]] = {}
@@ -28,6 +29,7 @@ class TypeChecker:
         self._seen_imports: set[Path] = set()
 
     def _collect_decls(self, program: ast.Program, cur_dir: Path | None) -> None:
+        """Collect top-level struct and function signatures, following relative imports."""
         for stmt in program.statements:
             if isinstance(stmt, ast.StructDecl):
                 self.structs[stmt.name] = {k: (t or "any") for k, t in stmt.fields}
@@ -43,6 +45,7 @@ class TypeChecker:
                     self._collect_decls(imported, candidate.parent)
 
     def check(self, program: ast.Program) -> list[TypeDiagnostic]:
+        """Run static type and immutability checks on `program` and return diagnostics."""
         # First pass: collect top-level struct and function signatures (including relative imports)
         self._collect_decls(program, self._base_dir)
 
@@ -53,6 +56,7 @@ class TypeChecker:
         return self.errors
 
     def _infer(self, node: Any, env: dict[str, tuple[str, bool]]) -> str:
+        """Infer the static type of an expression AST node and record any diagnostics."""
         if isinstance(node, ast.Literal):
             if isinstance(node.value, bool):
                 return "bool"
@@ -147,6 +151,7 @@ class TypeChecker:
         return "any"
 
     def _check_stmt(self, stmt: Any, env: dict[str, tuple[str, bool]], expected_return: str | None) -> None:
+        """Type-check a single statement node within `env`."""
         if isinstance(stmt, ast.LetStmt):
             inferred = self._infer(stmt.value, env)
             if stmt.type_ann and inferred != "any" and stmt.type_ann != inferred:

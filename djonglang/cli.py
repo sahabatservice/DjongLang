@@ -16,6 +16,7 @@ from djonglang.typechecker import check_source
 
 
 def _cmd_run(args: list[str]) -> int:
+    """Execute a DjongLang source file from CLI arguments."""
     if not args:
         print("Usage: djonglang run <file.djong>")
         return 1
@@ -28,6 +29,7 @@ def _cmd_run(args: list[str]) -> int:
 
 
 def _cmd_fmt(args: list[str]) -> int:
+    """Format a DjongLang source file in place or verify formatting with `--check`."""
     check_only = False
     file_args: list[str] = []
     for arg in args:
@@ -56,6 +58,7 @@ def _cmd_fmt(args: list[str]) -> int:
 
 
 def _cmd_check(args: list[str]) -> int:
+    """Parse and statically type-check a DjongLang source file."""
     if not args:
         print("Usage: djonglang check <file.djong>")
         return 1
@@ -70,6 +73,7 @@ def _cmd_check(args: list[str]) -> int:
 
 
 def _cmd_build(args: list[str]) -> int:
+    """Transpile a DjongLang source file to the requested target language."""
     if not args:
         print("Usage: djonglang build <file.djong> [--target js|py] [-o out_file]")
         return 1
@@ -96,6 +100,7 @@ def _cmd_build(args: list[str]) -> int:
 
 
 def _cmd_repl() -> int:
+    """Start an interactive DjongLang read-eval-print loop."""
     print(f"DjongLang v{__version__} REPL (type 'exit' to quit)")
     interp = Interpreter()
     while True:
@@ -117,6 +122,7 @@ def _cmd_repl() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Entry point for the `djonglang` command-line interface."""
     args = list(sys.argv[1:] if argv is None else argv)
     if not args or args[0] in ("-h", "--help", "help"):
         print(
