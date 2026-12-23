@@ -1,0 +1,30 @@
+// Helper math library imported by match_and_import.djong
+
+let MATH_VERSION = "0.2.0"
+
+struct Vec2 {
+    x: int,
+    y: int,
+}
+
+fn square(n: int) -> int {
+    return n * n
+}
+
+fn safe_div(a: int, b: int) {
+    if b == 0 {
+        return Err("division by zero")
+    }
+    return Ok(a / b)
+}
+
+fn find_positive(n: int) {
+    if n > 0 {
+        return Some(n)
+    }
+    return None
+}
+
+fn main() {
+    print("ERROR: math_lib main() must not auto-run on import")
+}

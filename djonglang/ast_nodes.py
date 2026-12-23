@@ -134,3 +134,28 @@ class MapExpr:
 class StructInitExpr:
     struct_name: str
     fields: list[tuple[str, Any]]
+
+
+@dataclass
+class ImportStmt:
+    """Module import statement: `import "relative.djong"`."""
+
+    path: str
+
+
+@dataclass
+class MatchArm:
+    """Single arm inside a `match` expression."""
+
+    pattern_kind: str  # "ok" | "err" | "some" | "none" | "literal" | "wildcard"
+    pattern_value: Any
+    body: Any  # expression AST node or list[Any] when is_block is True
+    is_block: bool = False
+
+
+@dataclass
+class MatchExpr:
+    """Rust-style `match` expression/statement."""
+
+    subject: Any
+    arms: list[MatchArm]

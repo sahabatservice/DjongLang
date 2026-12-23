@@ -63,6 +63,8 @@ class Parser:
 
     def _stmt(self) -> Any:
         kind = self._peek().kind
+        if kind == "IMPORT":
+            return self._import_stmt()
         if kind == "LET":
             return self._let_stmt()
         if kind == "FN":
@@ -89,6 +91,11 @@ class Parser:
             val = self._expr()
             return ast.AssignStmt(expr, val)
         return ast.ExprStmt(expr)
+
+    def _import_stmt(self) -> ast.ImportStmt:
+        self._expect("IMPORT")
+        path = self._expect("STRING").value
+        return ast.ImportStmt(path=path)
 
     def _let_stmt(self) -> ast.LetStmt:
         self._expect("LET")
@@ -240,6 +247,8 @@ class Parser:
 
     def _primary(self) -> Any:
         tok = self._peek()
+        if tok.kind == "MATCH":
+            return self._match_expr()
         if tok.kind == "INT":
             self._advance()
             return ast.Literal(int(tok.value))
@@ -300,6 +309,78 @@ class Parser:
             return ast.Identifier(name)
 
         raise ParseError(f"Unexpected token {tok.kind} ({tok.value!r}) at line {tok.line}, col {tok.col}")
+
+    def _match_expr(self) -> ast.MatchExpr:
+        """Parses a Rust-style `match subject { pattern => body, ... }` expression."""
+        self._expect("MATCH")
+        subject = self._expr()
+        self._expect("LBRACE")
+        arms: list[ast.MatchArm] = []
+        self._skip_semis()
+        while self._peek().kind not in ("RBRACE", "EOF"):
+            pattern_kind, pattern_value = self._match_pattern()
+            self._expect("FAT_ARROW")
+            if self._peek().kind == "LBRACE":
+                body: Any = self._block()
+                is_block = True
+            else:
+                body = self._expr()
+                is_block = False
+            arms.append(
+                ast.MatchArm(
+                    pattern_kind=pattern_kind,
+                    pattern_value=pattern_value,
+                    body=body,
+                    is_block=is_block,
+                )
+            )
+            self._match("COMMA")
+            self._skip_semis()
+        self._expect("RBRACE")
+        return ast.MatchExpr(subject=subject, arms=arms)
+
+    def _match_pattern(self) -> tuple[str, Any]:
+        """Parses a single match arm pattern: Ok(id), Err(id), Some(id), None, literal, or `_`."""
+        tok = self._peek()
+        if tok.kind == "IDENT":
+            if tok.value == "_":
+                self._advance()
+                return ("wildcard", None)
+            if tok.value == "None":
+                self._advance()
+                return ("none", None)
+            if tok.value in ("Ok", "Err", "Some") and self._peek(1).kind == "LPAREN":
+                tag = self._advance().value.lower()
+                self._expect("LPAREN")
+                binding = self._expect("IDENT").value
+                self._expect("RPAREN")
+                return (tag, binding)
+            raise ParseError(
+                f"Unsupported match pattern {tok.value!r} at line {tok.line}, col {tok.col}"
+            )
+        if tok.kind == "INT":
+            self._advance()
+            return ("literal", int(tok.value))
+        if tok.kind == "FLOAT":
+            self._advance()
+            return ("literal", float(tok.value))
+        if tok.kind == "MINUS" and self._peek(1).kind in ("INT", "FLOAT"):
+            self._advance()
+            num_tok = self._advance()
+            val: int | float = float(num_tok.value) if num_tok.kind == "FLOAT" else int(num_tok.value)
+            return ("literal", -val)
+        if tok.kind == "STRING":
+            self._advance()
+            return ("literal", tok.value)
+        if tok.kind == "TRUE":
+            self._advance()
+            return ("literal", True)
+        if tok.kind == "FALSE":
+            self._advance()
+            return ("literal", False)
+        raise ParseError(
+            f"Unexpected token in match pattern: {tok.kind} ({tok.value!r}) at line {tok.line}, col {tok.col}"
+        )
 
 
 def parse_source(source: str) -> ast.Program:

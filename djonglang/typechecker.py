@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from djonglang import ast_nodes as ast
@@ -19,18 +20,31 @@ class TypeDiagnostic:
 class TypeChecker:
     """Performs compile-time immutability, arity, struct-field, and basic type checking."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, base_dir: Path | None = None) -> None:
         self.errors: list[TypeDiagnostic] = []
         self.structs: dict[str, dict[str, str]] = {}
         self.functions: dict[str, tuple[list[tuple[str, str | None]], str | None]] = {}
+        self._base_dir = base_dir
+        self._seen_imports: set[Path] = set()
 
-    def check(self, program: ast.Program) -> list[TypeDiagnostic]:
-        # First pass: collect top-level struct and function signatures
+    def _collect_decls(self, program: ast.Program, cur_dir: Path | None) -> None:
         for stmt in program.statements:
             if isinstance(stmt, ast.StructDecl):
                 self.structs[stmt.name] = {k: (t or "any") for k, t in stmt.fields}
             elif isinstance(stmt, ast.FnDecl):
                 self.functions[stmt.name] = (stmt.params, stmt.return_type)
+            elif isinstance(stmt, ast.ImportStmt) and cur_dir is not None:
+                candidate = (cur_dir / stmt.path).resolve()
+                if not candidate.is_file():
+                    candidate = (Path.cwd() / stmt.path).resolve()
+                if candidate.is_file() and candidate not in self._seen_imports:
+                    self._seen_imports.add(candidate)
+                    imported = parse_source(candidate.read_text(encoding="utf-8"))
+                    self._collect_decls(imported, candidate.parent)
+
+    def check(self, program: ast.Program) -> list[TypeDiagnostic]:
+        # First pass: collect top-level struct and function signatures (including relative imports)
+        self._collect_decls(program, self._base_dir)
 
         # Second pass: check statements in lexical scopes
         env: dict[str, tuple[str, bool]] = {}
@@ -115,6 +129,21 @@ class TypeChecker:
                     return "any"
                 return self.structs[obj_t][node.field]
             return "any"
+        if isinstance(node, ast.MatchExpr):
+            self._infer(node.subject, env)
+            arm_types: list[str] = []
+            for arm in node.arms:
+                arm_env = dict(env)
+                if arm.pattern_kind in ("ok", "err", "some") and arm.pattern_value != "_":
+                    arm_env[arm.pattern_value] = ("any", False)
+                if arm.is_block:
+                    for s in arm.body:
+                        self._check_stmt(s, arm_env, expected_return=None)
+                    arm_types.append("any")
+                else:
+                    arm_types.append(self._infer(arm.body, arm_env))
+            non_any = {t for t in arm_types if t != "any"}
+            return next(iter(non_any)) if len(non_any) == 1 else "any"
         return "any"
 
     def _check_stmt(self, stmt: Any, env: dict[str, tuple[str, bool]], expected_return: str | None) -> None:
@@ -169,8 +198,11 @@ class TypeChecker:
                 self._check_stmt(s, loop_env, expected_return)
         elif isinstance(stmt, ast.ExprStmt):
             self._infer(stmt.expr, env)
+        elif isinstance(stmt, ast.ImportStmt):
+            pass
 
 
-def check_source(source: str) -> list[TypeDiagnostic]:
+def check_source(source: str, *, source_path: Path | str | None = None) -> list[TypeDiagnostic]:
     """Parses and statically type-checks DjongLang source code."""
-    return TypeChecker().check(parse_source(source))
+    base_dir = Path(source_path).resolve().parent if source_path is not None else None
+    return TypeChecker(base_dir=base_dir).check(parse_source(source))

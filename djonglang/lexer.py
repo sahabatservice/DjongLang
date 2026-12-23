@@ -22,6 +22,8 @@ KEYWORDS = {
     "and": "AND",
     "or": "OR",
     "not": "NOT",
+    "match": "MATCH",
+    "import": "IMPORT",
 }
 
 TWO_CHAR = {
@@ -30,6 +32,7 @@ TWO_CHAR = {
     "<=": "LTE",
     ">=": "GTE",
     "->": "ARROW",
+    "=>": "FAT_ARROW",
     "&&": "AND",
     "||": "OR",
 }

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "djonglang"
-version = "0.1.0"
+version = "0.2.0"
 description = "DjongLang (.djong) — Zero-dependency programming language with Rust-inspired immutability, Result/Option safety, interpreter, REPL, and multi-target transpiler (JS, Python, C)."
 readme = "README.md"
 license = { text = "MIT" }

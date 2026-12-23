@@ -104,11 +104,19 @@ class DjongFunction:
 class Interpreter:
     """Executes DjongLang AST programs with a zero-dependency standard library."""
 
-    def __init__(self, *, stdout: Callable[[str], None] | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        stdout: Callable[[str], None] | None = None,
+        base_dir: Path | str | None = None,
+    ) -> None:
         self.output: list[str] = []
         self._stdout = stdout or self._default_print
         self.structs: dict[str, ast.StructDecl] = {}
         self.global_env = Environment()
+        self._current_dir: Path = Path(base_dir).resolve() if base_dir is not None else Path.cwd().resolve()
+        self._loaded_modules: set[Path] = set()
+        self._loading_modules: set[Path] = set()
         self._install_stdlib()
 
     def _default_print(self, line: str) -> None:
@@ -161,18 +169,64 @@ class Interpreter:
             return "()"
         return str(val)
 
-    def run(self, source: str) -> Any:
+    def run(self, source: str, *, source_path: Path | str | None = None) -> Any:
         """Parses and executes DjongLang source, auto-invoking `main()` if defined."""
-        program = parse_source(source)
-        last = None
-        for stmt in program.statements:
-            last = self._exec(stmt, self.global_env)
-        # Auto-run main() if the program defines it
-        if "main" in self.global_env.bindings:
-            main_fn = self.global_env.get("main")
-            if isinstance(main_fn, DjongFunction):
-                return self._call(main_fn, [])
-        return last
+        prev_dir = self._current_dir
+        resolved_src: Path | None = None
+        if source_path is not None:
+            resolved_src = Path(source_path).resolve()
+            self._current_dir = resolved_src.parent
+            self._loading_modules.add(resolved_src)
+        try:
+            program = parse_source(source)
+            last = None
+            for stmt in program.statements:
+                last = self._exec(stmt, self.global_env)
+            # Auto-run main() if the program defines it
+            if "main" in self.global_env.bindings:
+                main_fn = self.global_env.get("main")
+                if isinstance(main_fn, DjongFunction):
+                    return self._call(main_fn, [])
+            return last
+        finally:
+            if resolved_src is not None:
+                self._loading_modules.discard(resolved_src)
+                self._loaded_modules.add(resolved_src)
+            self._current_dir = prev_dir
+
+    def _exec_import(self, node: ast.ImportStmt, env: Environment) -> None:
+        """Loads and executes a relative `.djong` module into the current scope.
+
+        Guards against circular and duplicate imports, and skips any `main()`
+        function declared in the imported module.
+        """
+        candidate = (self._current_dir / node.path).resolve()
+        if not candidate.is_file():
+            fallback = (Path.cwd() / node.path).resolve()
+            if fallback.is_file():
+                candidate = fallback
+            else:
+                raise DjongRuntimeError(f"Import file not found: {node.path}")
+
+        if candidate in self._loading_modules or candidate in self._loaded_modules:
+            return None
+
+        prev_dir = self._current_dir
+        self._current_dir = candidate.parent
+        self._loading_modules.add(candidate)
+        try:
+            mod_source = candidate.read_text(encoding="utf-8")
+            mod_program = parse_source(mod_source)
+            for stmt in mod_program.statements:
+                # Never overwrite or auto-run an imported module's main()
+                if isinstance(stmt, ast.FnDecl) and stmt.name == "main":
+                    continue
+                self._exec(stmt, env)
+        finally:
+            self._loading_modules.discard(candidate)
+            self._loaded_modules.add(candidate)
+            self._current_dir = prev_dir
+        return None
 
     def _exec_block(self, stmts: list[Any], env: Environment) -> Any:
         last = None
@@ -181,6 +235,8 @@ class Interpreter:
         return last
 
     def _exec(self, node: Any, env: Environment) -> Any:
+        if isinstance(node, ast.ImportStmt):
+            return self._exec_import(node, env)
         if isinstance(node, ast.LetStmt):
             val = self._eval(node.value, env)
             env.define(node.name, val, mutable=node.mutable)
@@ -320,4 +376,48 @@ class Interpreter:
             if isinstance(obj, dict):
                 return obj.get(node.field)
             raise DjongRuntimeError(f"Cannot read field '{node.field}' on {type(obj).__name__}")
+        if isinstance(node, ast.MatchExpr):
+            subject = self._eval(node.subject, env)
+            for arm in node.arms:
+                matched, binding = self._match_pattern(arm, subject)
+                if matched:
+                    arm_env = Environment(env)
+                    if binding is not None:
+                        b_name, b_val = binding
+                        if b_name != "_":
+                            arm_env.define(b_name, b_val, mutable=False)
+                    if arm.is_block:
+                        return self._exec_block(arm.body, arm_env)
+                    return self._eval(arm.body, arm_env)
+            return None
         raise DjongRuntimeError(f"Unknown expression: {node!r}")
+
+    @staticmethod
+    def _match_pattern(arm: ast.MatchArm, subject: Any) -> tuple[bool, tuple[str, Any] | None]:
+        """Tests whether `subject` matches a single `MatchArm` pattern."""
+        kind = arm.pattern_kind
+        if kind == "wildcard":
+            return (True, None)
+        if kind == "ok":
+            if isinstance(subject, DjongResult) and subject.ok:
+                return (True, (arm.pattern_value, subject.value))
+            return (False, None)
+        if kind == "err":
+            if isinstance(subject, DjongResult) and not subject.ok:
+                return (True, (arm.pattern_value, subject.value))
+            return (False, None)
+        if kind == "some":
+            if isinstance(subject, DjongOption) and subject.some:
+                return (True, (arm.pattern_value, subject.value))
+            return (False, None)
+        if kind == "none":
+            if isinstance(subject, DjongOption) and not subject.some:
+                return (True, None)
+            return (False, None)
+        if kind == "literal":
+            pat = arm.pattern_value
+            # Distinguish bool from int (in Python True == 1 and False == 0)
+            if isinstance(pat, bool) or isinstance(subject, bool):
+                return (type(subject) is type(pat) and subject == pat, None)
+            return (subject == pat, None)
+        return (False, None)

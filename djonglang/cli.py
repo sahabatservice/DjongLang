@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from djonglang import __version__
+from djonglang.formatter import format_source
 from djonglang.interpreter import Interpreter
 from djonglang.parser import parse_source
 from djonglang.transpiler import transpile
@@ -22,7 +23,35 @@ def _cmd_run(args: list[str]) -> int:
     if not path.is_file():
         print(f"[DjongLang] File not found: {path}")
         return 1
-    Interpreter().run(path.read_text(encoding="utf-8"))
+    Interpreter().run(path.read_text(encoding="utf-8"), source_path=path)
+    return 0
+
+
+def _cmd_fmt(args: list[str]) -> int:
+    check_only = False
+    file_args: list[str] = []
+    for arg in args:
+        if arg == "--check":
+            check_only = True
+        else:
+            file_args.append(arg)
+    if not file_args:
+        print("Usage: djonglang fmt <file.djong> [--check]")
+        return 1
+    path = Path(file_args[0])
+    if not path.is_file():
+        print(f"[DjongLang] File not found: {path}")
+        return 1
+    original = path.read_text(encoding="utf-8")
+    formatted = format_source(original)
+    if check_only:
+        if original == formatted:
+            print(f"[DjongLang] Formatted OK: {path}")
+            return 0
+        print(f"[DjongLang] Needs formatting: {path}")
+        return 1
+    path.write_text(formatted, encoding="utf-8")
+    print(f"[DjongLang] Formatted: {path}")
     return 0
 
 
@@ -31,7 +60,7 @@ def _cmd_check(args: list[str]) -> int:
         print("Usage: djonglang check <file.djong>")
         return 1
     path = Path(args[0])
-    diagnostics = check_source(path.read_text(encoding="utf-8"))
+    diagnostics = check_source(path.read_text(encoding="utf-8"), source_path=path)
     if diagnostics:
         for d in diagnostics:
             print(f"[DjongLang] Type/Safety Error: {d.message}")
@@ -96,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
             "  run <file.djong>                 Execute a .djong source file\n"
             "  repl                             Start interactive DjongLang REPL\n"
             "  check <file.djong>               Parse and validate syntax\n"
+            "  fmt <file.djong> [--check]       Format a .djong source file\n"
             "  build <file.djong> --target js   Transpile .djong to JavaScript or Python\n"
             "  info                             Print runtime diagnostics\n"
             "  test                             Run unittest suite\n"
@@ -109,6 +139,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_repl()
     if cmd == "check":
         return _cmd_check(rest)
+    if cmd == "fmt":
+        return _cmd_fmt(rest)
     if cmd == "build":
         return _cmd_build(rest)
     if cmd == "info":

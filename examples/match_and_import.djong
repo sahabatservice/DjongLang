@@ -1,0 +1,48 @@
+// Demonstrates Rust-style match expressions and relative module imports in DjongLang v0.2.0
+
+import "math_lib.djong"
+
+fn describe_code(code: int) -> str {
+    return match code {
+        200 => "OK",
+        404 => "Not Found",
+        _ => "Other",
+    }
+}
+
+fn main() {
+    print("Math lib version:", MATH_VERSION)
+    let v = Vec2 { x: 3, y: 4 }
+    print("Vec2 norm squared:", square(v.x) + square(v.y))
+
+    let ok_res = safe_div(20, 4)
+    match ok_res {
+        Ok(val) => print("OK:", val),
+        Err(msg) => print("ERR:", msg),
+        _ => print("other"),
+    }
+
+    let err_res = safe_div(10, 0)
+    match err_res {
+        Ok(val) => print("OK:", val),
+        Err(msg) => {
+            let note = "handled: " + msg
+            print("ERR:", note)
+        },
+        _ => print("other"),
+    }
+
+    match find_positive(7) {
+        Some(n) => print("Found:", n),
+        None => print("Empty"),
+    }
+
+    match find_positive(-3) {
+        Some(n) => print("Found:", n),
+        None => print("Empty"),
+    }
+
+    print("Status 200:", describe_code(200))
+    print("Status 404:", describe_code(404))
+    print("Status 500:", describe_code(500))
+}

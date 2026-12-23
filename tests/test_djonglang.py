@@ -8,6 +8,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from djonglang import __version__
+from djonglang.cli import main as cli_main
+from djonglang.formatter import format_source
 from djonglang.interpreter import DjongRuntimeError, Interpreter
 from djonglang.transpiler import transpile
 from djonglang.typechecker import check_source
@@ -91,6 +94,125 @@ class TestDjongLang(unittest.TestCase):
         self.assertIn("#include <stdio.h>", c_code)
         self.assertIn("long long fib(long long n)", c_code)
         self.assertIn("int main(void)", c_code)
+
+    def test_version_is_0_2_0(self) -> None:
+        self.assertEqual(__version__, "0.2.0")
+
+    def test_match_result_option_literals_and_wildcard(self) -> None:
+        src = """
+        fn safe_div(a: int, b: int) {
+            if b == 0 { return Err("zero") }
+            return Ok(a / b)
+        }
+        fn classify(x) {
+            return match x {
+                true => "bool-true",
+                false => "bool-false",
+                1 => "int-one",
+                "hi" => "str-hi",
+                _ => "other",
+            }
+        }
+        fn main() {
+            match safe_div(10, 2) {
+                Ok(v) => print("OK:", v),
+                Err(e) => print("ERR:", e),
+                _ => print("other"),
+            }
+            match safe_div(10, 0) {
+                Ok(v) => print("OK:", v),
+                Err(e) => {
+                    let msg = "failed:" + e
+                    print(msg)
+                },
+            }
+            match Some(42) {
+                Some(n) => print("SOME:", n),
+                None => print("NONE"),
+            }
+            match None {
+                Some(n) => print("SOME:", n),
+                None => print("NONE"),
+            }
+            print(classify(true), classify(1), classify("hi"), classify(99))
+        }
+        """
+        self.assertEqual(
+            self._eval_lines(src),
+            [
+                "OK: 5.0",
+                "failed:zero",
+                "SOME: 42",
+                "NONE",
+                "bool-true int-one str-hi other",
+            ],
+        )
+
+    def test_import_relative_and_circular_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            # Module A and Module B import each other (circular)
+            mod_a = tmp_dir / "a.djong"
+            mod_b = tmp_dir / "b.djong"
+            entry = tmp_dir / "entry.djong"
+
+            mod_a.write_text(
+                'import "b.djong"\n'
+                "let FACTOR = 3\n"
+                "struct Box { val: int }\n"
+                "fn triple(x: int) -> int { return x * FACTOR }\n"
+                'fn main() { print("SHOULD_NOT_RUN") }\n',
+                encoding="utf-8",
+            )
+            mod_b.write_text(
+                'import "a.djong"\n'
+                "fn inc(x: int) -> int { return x + 1 }\n",
+                encoding="utf-8",
+            )
+            entry.write_text(
+                'import "a.djong"\n'
+                "fn main() {\n"
+                "    let b = Box { val: inc(4) }\n"
+                "    print(triple(b.val))\n"
+                "}\n",
+                encoding="utf-8",
+            )
+
+            out: list[str] = []
+            Interpreter(stdout=out.append).run(entry.read_text(encoding="utf-8"), source_path=entry)
+            self.assertEqual(out, ["15"])
+
+    def test_formatter_and_cli_fmt(self) -> None:
+        messy = (
+            'import "math_lib.djong"\n'
+            "fn add(a:int,b:int)->int{let x=a+b*2\n"
+            "match x{1=>print(1),_=>{print(x)}}}\n"
+        )
+        formatted = format_source(messy)
+        expected = (
+            'import "math_lib.djong"\n'
+            "\n"
+            "fn add(a: int, b: int) -> int {\n"
+            "    let x = a + b * 2\n"
+            "    match x {\n"
+            "        1 => print(1),\n"
+            "        _ => {\n"
+            "            print(x)\n"
+            "        },\n"
+            "    }\n"
+            "}\n"
+        )
+        self.assertEqual(formatted, expected)
+        # Idempotency check
+        self.assertEqual(format_source(formatted), formatted)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            sample = Path(tmp) / "sample.djong"
+            sample.write_text(messy, encoding="utf-8")
+            self.assertEqual(cli_main(["fmt", "--check", str(sample)]), 1)
+            self.assertEqual(cli_main(["fmt", str(sample)]), 0)
+            self.assertEqual(sample.read_text(encoding="utf-8"), expected)
+            self.assertEqual(cli_main(["fmt", "--check", str(sample)]), 0)
 
 
 if __name__ == "__main__":
