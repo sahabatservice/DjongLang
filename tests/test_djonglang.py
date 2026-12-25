@@ -96,7 +96,7 @@ class TestDjongLang(unittest.TestCase):
         self.assertIn("int main(void)", c_code)
 
     def test_version_is_0_2_0(self) -> None:
-        self.assertEqual(__version__, "0.2.0")
+        self.assertEqual(__version__, "0.2.1")
 
     def test_match_result_option_literals_and_wildcard(self) -> None:
         src = """
